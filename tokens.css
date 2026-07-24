@@ -1,0 +1,51 @@
+/**
+ * db/index.js — SQLite via better-sqlite3 (synchronous, fast, zero-config —
+ * the right choice for a single-instance starter backend; swap for Postgres
+ * later if you outgrow one server, the query shapes below translate directly).
+ */
+import Database from 'better-sqlite3';
+import fs from 'node:fs';
+import path from 'node:path';
+import 'dotenv/config';
+
+const dbPath = process.env.DB_PATH || './data/app.db';
+fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+
+export const db = new Database(dbPath);
+db.pragma('journal_mode = WAL');
+// CRITICAL: SQLite does NOT enforce foreign keys (including ON DELETE CASCADE)
+// unless this is set on every connection — without it, deleting a user or
+// dataset would silently leave orphaned datasets/share_links behind.
+db.pragma('foreign_keys = ON');
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS users (
+  id TEXT PRIMARY KEY,
+  email TEXT UNIQUE NOT NULL,
+  password_hash TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'viewer', -- 'creator' | 'viewer'
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS datasets (
+  id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  row_count INTEGER NOT NULL,
+  column_count INTEGER NOT NULL,
+  domain_type TEXT,
+  profile_json TEXT NOT NULL,   -- serialized columnProfile from roleDetector.js
+  rows_json TEXT NOT NULL,      -- serialized raw rows (fine for demo scale; move to
+                                 -- object storage / a real table per dataset at scale)
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS share_links (
+  id TEXT PRIMARY KEY,          -- the public token used in the share URL
+  dataset_id TEXT NOT NULL REFERENCES datasets(id) ON DELETE CASCADE,
+  password_hash TEXT,           -- null = no password required
+  expires_at TEXT,              -- null = never expires
+  view_only INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+`);

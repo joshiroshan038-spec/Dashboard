@@ -1,0 +1,23 @@
+/**
+ * parseCSV.js — streaming CSV parse via PapaParse (worker mode for large files).
+ * Returns { columns: string[], rows: object[] }.
+ */
+export function parseCSV(file) {
+  return new Promise((resolve, reject) => {
+    const rows = [];
+    let columns = [];
+    // eslint-disable-next-line no-undef
+    Papa.parse(file, {
+      header: true,
+      skipEmptyLines: 'greedy',
+      dynamicTyping: false, // typeDetector.js handles typing deliberately, on purpose
+      worker: file.size > 2_000_000, // offload big files to a worker thread
+      chunk: (results) => {
+        if (!columns.length) columns = results.meta.fields || [];
+        for (const r of results.data) rows.push(r);
+      },
+      complete: () => resolve({ columns, rows }),
+      error: (err) => reject(err),
+    });
+  });
+}

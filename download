@@ -1,0 +1,42 @@
+/**
+ * parseJSON.js — accepts: a top-level array of objects, a {data:[...]} / {items:[...]}
+ * / {results:[...]} wrapper, or a single object (treated as a 1-row dataset).
+ * Nested objects are auto-flattened with dot-notation keys so the AI engine
+ * still sees flat, tabular columns.
+ */
+export async function parseJSON(file) {
+  const text = await file.text();
+  const parsed = JSON.parse(text);
+
+  let records = parsed;
+  if (!Array.isArray(parsed)) {
+    const arrayKey = ['data', 'items', 'results', 'rows', 'records']
+      .find((k) => Array.isArray(parsed[k]));
+    records = arrayKey ? parsed[arrayKey] : [parsed];
+  }
+
+  // NOTE: must be wrapped in an arrow function, not passed directly as
+  // `records.map(flatten)` — Array.map() calls its callback with
+  // (element, index, array), and flatten's 2nd/3rd params (prefix, out)
+  // would silently receive the index/array instead of their defaults.
+  const flatRows = records.map((r) => flatten(r));
+  const columnSet = new Set();
+  flatRows.forEach((r) => Object.keys(r).forEach((k) => columnSet.add(k)));
+
+  return { columns: [...columnSet], rows: flatRows };
+}
+
+function flatten(obj, prefix = '', out = {}) {
+  for (const [key, val] of Object.entries(obj ?? {})) {
+    const path = prefix ? `${prefix}.${key}` : key;
+    if (val !== null && typeof val === 'object' && !Array.isArray(val)) {
+      flatten(val, path, out);
+    } else if (Array.isArray(val)) {
+      // arrays of primitives -> join; arrays of objects -> count (avoid explosion)
+      out[path] = val.every((v) => typeof v !== 'object') ? val.join(', ') : val.length;
+    } else {
+      out[path] = val;
+    }
+  }
+  return out;
+}
